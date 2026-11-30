@@ -2,7 +2,7 @@ script ProfitTracking;
 notify the dictator;
 import DicsLibrary;
 
-void LogAccountvalCheckpoint(string event);
+void LogAccountvalCheckpoint(string date, string event);
 
 // To use, import the script and call ProfitLog whenever you want to create a logging point and ProfitCompare (or ProfitCompareAll) when you want the results between two.
 
@@ -10,24 +10,37 @@ string Yesterdate() {
 	return timestamp_to_date(date_to_timestamp("yyyyMMdd",today_to_string())-1000*60*60*24,"yyyyMMdd");
 }
 
-void LogItems(string event, boolean destruct) {
-	int [item] itemList;
-	file_to_map("/Profit Tracking/"+my_name()+"/inventory/"+today_to_string()+" "+event+".txt",itemList);
-	if ( !destruct && count(itemList) > 0 )
+// The third column is optional in older snapshots. An empty value differs from a saved zero.
+record checkpoint_item { int quantity; string unit_value; };
+
+checkpoint_item[item] LogItems(string date, string event, boolean destruct) {
+	string filename = "/Profit Tracking/" + my_name() + "/inventory/" + date + " " + event + ".txt";
+	checkpoint_item[item] itemList;
+	if ( !destruct )
+		file_to_map(filename, itemList);
+	if ( count(itemList) > 0 ) {
 		print("Profit: Not logging items again for event: "+event,"orange");
-	else {
-		cli_execute("refresh shop");
-		cli_execute("refresh storage");
-		if ( can_interact() && get_property_int("lastEmptiedStorage")<0 )
-			cli_execute("pull all");
-		cli_execute("refresh inv");
-		print("Profit: Logging Items...","fuchsia");
-		foreach it in $items[]
-			if ( total_amount(it) != 0 )
-				itemList[it] = total_amount(it);
-		print("Profit: "+count(itemList)+" items logged to "+today_to_string()+" "+event+".","fuchsia");
-		map_to_file(itemList,"/Profit Tracking/"+my_name()+"/inventory/"+today_to_string()+" "+event+".txt");
+		return itemList;
 	}
+
+	cli_execute("refresh shop");
+	cli_execute("refresh storage");
+	if ( can_interact() && get_property_int("lastEmptiedStorage")<0 )
+		cli_execute("pull all");
+	cli_execute("refresh inv");
+	print("Profit: Logging Items...","fuchsia");
+	foreach it in $items[] {
+		int quantity = total_amount(it);
+		if ( quantity != 0 )
+			itemList[it] = new checkpoint_item(quantity, "");
+	}
+	foreach it, holding in itemList
+		holding.unit_value = to_string(itemValue(it));
+
+	if ( !map_to_file(itemList, filename) )
+		abort("Profit: Failed to write inventory checkpoint");
+	print("Profit: "+count(itemList)+" items logged to "+date+" "+event+".","fuchsia");
+	return itemList;
 }
 
 boolean ProfitLogExists(string date,string event) {
@@ -40,53 +53,49 @@ boolean ProfitLogExists(string date,string event) {
 		return false;
 }
 
-void LogMeat(string event, boolean destruct) {
+int LogMeat(string date, string event, boolean destruct) {
 	record logevent { int adv; int meat; string activity; string time; };
 	logevent [string, string] meatlist;
 	file_to_map("/Profit Tracking/"+my_name()+"/meat.txt",meatlist);
-	if ( !destruct && ProfitLogExists(today_to_string(),event) )
+	if ( !destruct && meatlist[date] contains event ) {
 		print("Profit: Not logging meat again for event: "+event,"orange");
-	else {
-		logevent newest;
-		newest.meat = my_meat()+my_storage_meat()+my_closet_meat();
-		newest.adv = total_turns_played();
-		if ( get_property_bool("_Dic.Barfday") )
-			newest.activity = "Barf";
-		else if ( !can_interact() )
-			newest.activity = "Ascending: "+my_path();
-		else
-			newest.activity = "???";
-		newest.time = now_to_int();
-		meatlist[today_to_string(),event] = newest;
-		boolean dummy = map_to_file(meatlist,"/Profit Tracking/"+my_name()+"/meat.txt");
-			if ( !dummy )
-				abort("Profit: Aaah, we didn't write the file somehow");
-		print("Profit: Logging meat for event "+event,"fuchsia");
+		return meatlist[date,event].meat;
 	}
+
+	logevent newest;
+	newest.meat = my_meat()+my_storage_meat()+my_closet_meat();
+	newest.adv = total_turns_played();
+	if ( get_property_bool("_Dic.Barfday") )
+		newest.activity = "Barf";
+	else if ( !can_interact() )
+		newest.activity = "Ascending: "+my_path();
+	else
+		newest.activity = "???";
+	newest.time = now_to_int();
+	meatlist[date,event] = newest;
+	if ( !map_to_file(meatlist,"/Profit Tracking/"+my_name()+"/meat.txt") )
+		abort("Profit: Failed to write Meat checkpoint");
+	print("Profit: Logging meat for event "+event,"fuchsia");
+	return newest.meat;
 }
 
-void LogNetworthCheckpoint(string event) {
-	// If slow, modify to only log on start events
-	// if ( event != "start" )
-	// 	return;
-	print("Profit: Logging networth checkpoint for event "+event,"fuchsia");
-	
+void LogNetworthCheckpoint(string date, string event, boolean destruct, int meat, checkpoint_item[item] itemList) {
 	record networthevent { int meat; int calculateditemvalue; };
 	networthevent [string, string] networthlist;
 	file_to_map("/Profit Tracking/"+my_name()+"/networth_checkpoints.txt", networthlist);
-	
+	if ( !destruct && networthlist[date] contains event )
+		return;
+
 	networthevent newest;
-	newest.meat = my_meat() + my_storage_meat() + my_closet_meat();
+	newest.meat = meat;
+	foreach it, holding in itemList {
+		if ( holding.unit_value == "" )
+			return;
+		newest.calculateditemvalue += holding.quantity * holding.unit_value.to_int();
+	}
+	networthlist[date, event] = newest;
 	
-	// Calculate total item value using current prices
-	int totalItemValue = 0;
-	foreach it in $items[]
-		if ( total_amount(it) != 0 )
-			totalItemValue += total_amount(it) * itemValue(it);
-	
-	newest.calculateditemvalue = totalItemValue;
-	networthlist[today_to_string(), event] = newest;
-	
+	print("Profit: Logging networth checkpoint for event "+event,"fuchsia");
 	boolean dummy = map_to_file(networthlist, "/Profit Tracking/"+my_name()+"/networth_checkpoints.txt");
 	if ( !dummy )
 		abort("Profit: Failed to write networth checkpoint");
@@ -94,7 +103,7 @@ void LogNetworthCheckpoint(string event) {
 	
 	// Optionally log accountval data
 	if ( get_property("checkpoints_log_accountval").to_boolean() ) {
-		LogAccountvalCheckpoint(event);
+		LogAccountvalCheckpoint(date, event);
 	}
 }
 
@@ -135,7 +144,7 @@ accountval_parsed parse_accountval_output(string output) {
 	return result;
 }
 
-void LogAccountvalCheckpoint(string event) {
+void LogAccountvalCheckpoint(string date, string event) {
 	print("Profit: Logging accountval checkpoint","fuchsia");
 	
 	// Run accountval (all items) and capture output
@@ -166,7 +175,7 @@ void LogAccountvalCheckpoint(string event) {
 	newest.unbound_liquid_meat = unbound_items.liquid_meat;
 	newest.unbound_mall_extinct_items = unbound_items.mall_extinct_items;
 	
-	accountvallist[today_to_string(), event] = newest;
+	accountvallist[date, event] = newest;
 	
 	boolean dummy = map_to_file(accountvallist, "/Profit Tracking/"+my_name()+"/accountval_checkpoints.txt");
 	if ( !dummy )
@@ -175,10 +184,11 @@ void LogAccountvalCheckpoint(string event) {
 }
 
 void ProfitLog(string event, boolean destruct) {
-	LogMeat(event,destruct);
-	LogItems(event,destruct);
-	LogNetworthCheckpoint(event);
-	if ( !ProfitLogExists(today_to_string(),event) )
+	string date = today_to_string();
+	int meat = LogMeat(date,event,destruct);
+	checkpoint_item[item] itemList = LogItems(date,event,destruct);
+	LogNetworthCheckpoint(date,event,destruct,meat,itemList);
+	if ( !ProfitLogExists(date,event) )
 		abort("Couldn't find the profit log we just tried to make: "+event);
 }
 

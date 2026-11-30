@@ -52,7 +52,7 @@ void printHelp() {
     print("Graphing Commands:", "teal");
     print_html("<b>graph</b> - Generates a liquid meat tracking graph (fast). Outputs an HTML file you can open in your browser.");
     print_html("<b>graphWithItems</b> - Generates a net worth graph including item values (slower, but shows asset value and total account value).");
-    print_html("<b>Checkpoint Explorer</b> - Open <em>relay_ptrack.js</em> from the relay browser's Relay Scripts menu to compare any two checkpoints and generate graphs.");
+    print_html("<b>Checkpoint Explorer</b> - Open <em>relay_ptrack.js</em> from the relay browser's Relay Scripts menu to compare checkpoints. New checkpoints save unit values so the relay can show changes for items with the same quantity.");
 
     ptrackCheckUpdate();
 }

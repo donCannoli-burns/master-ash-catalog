@@ -6,7 +6,7 @@
   "source_url": "https://github.com/Prusias-kol/pTrack",
   "repository_url": "https://github.com/Prusias-kol/pTrack",
   "repository_path": "kolmafia/scripts/ptrackSuite/TimeTracking.ash",
-  "commit": "161022d49b653756b67d04210166048ba67c614e",
+  "commit": "bb90e66285a4bd5e39ef9c8d105a9143017d56ce",
   "sha256": "66d6723b56a5e3499e7fd6c0cf7551627b1c45872c7de313b50b99d197936377",
   "bytes": 3532,
   "author": "Prusias-kol",
@@ -16,7 +16,7 @@
     "status": "allowed",
     "name": "GPL",
     "evidence_path": "archive/prusias-kol/ptrack/_source_license/LICENSE",
-    "evidence_url": "https://github.com/Prusias-kol/pTrack/blob/161022d49b653756b67d04210166048ba67c614e/LICENSE"
+    "evidence_url": "https://github.com/Prusias-kol/pTrack/blob/bb90e66285a4bd5e39ef9c8d105a9143017d56ce/LICENSE"
   },
   "classification": "tracking / profit / time",
   "description": "TimeTracking is cataloged as tracking / profit / time. Indexed focus: tracking, profit, ascension. Static behavior classification: read-mostly.",

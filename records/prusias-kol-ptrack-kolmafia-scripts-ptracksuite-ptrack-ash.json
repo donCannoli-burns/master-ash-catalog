@@ -6,9 +6,9 @@
   "source_url": "https://github.com/Prusias-kol/pTrack",
   "repository_url": "https://github.com/Prusias-kol/pTrack",
   "repository_path": "kolmafia/scripts/ptrackSuite/ptrack.ash",
-  "commit": "161022d49b653756b67d04210166048ba67c614e",
-  "sha256": "2c3437232517b06ebc16c32a89703ebfe48f8cb9178ce0a3f0693ac0576652a4",
-  "bytes": 16932,
+  "commit": "bb90e66285a4bd5e39ef9c8d105a9143017d56ce",
+  "sha256": "b63622766fbc6f134ff967d91f5a013962066354f2b2ba7395a4f9c87e095566",
+  "bytes": 17001,
   "author": "Prusias-kol",
   "player": "Prusias",
   "version": "10",
@@ -16,7 +16,7 @@
     "status": "allowed",
     "name": "GPL",
     "evidence_path": "archive/prusias-kol/ptrack/_source_license/LICENSE",
-    "evidence_url": "https://github.com/Prusias-kol/pTrack/blob/161022d49b653756b67d04210166048ba67c614e/LICENSE"
+    "evidence_url": "https://github.com/Prusias-kol/pTrack/blob/bb90e66285a4bd5e39ef9c8d105a9143017d56ce/LICENSE"
   },
   "classification": "tracking / profit / time",
   "description": "ptrack is cataloged as tracking / profit / time. Indexed focus: profit, tracking, mall. Static behavior classification: high-impact.",
