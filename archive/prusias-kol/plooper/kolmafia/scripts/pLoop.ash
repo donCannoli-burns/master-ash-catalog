@@ -53,6 +53,7 @@ prusias_ploop_preAscendClanStashAcquireList = string,string...
 
 prusias_ploop_alwaysPvP = boolean
 prusias_ploop_leg1PvP = boolean
+prusias_ploop_meatGolemMaxPrice = int - maximum Meat to pay for a meat golem for early PvP, empty or 0 disables
 prusias_ploop_disableOffhandRemarkable = boolean
 prusias_ploop_neverPvpOverride = boolean
 
@@ -63,6 +64,7 @@ prusias_ploop_postRunMoonTune = int
 prusias_ploop_optOutSmoking = boolean
 prusias_ploop_smokeMessage = string - message for pre-ascension campfire smokes. if empty, uses the default
 prusias_ploop_nightcapMPA = int
+prusias_ploop_coolerYetiNightcap = boolean - use the Cooler Yeti's adventure boost for the Leg 2 overdrink
 prusias_ploop_leg2BorrowedTimeMaxPrice = int - maximum Meat to pay for borrowed time before Leg 2 Garbo, empty or 0 disables
 prusias_ploop_garboAdditionalArg = string - requested Garbo arguments; farmingMethod cowo is omitted for a run when The Coral Corral is unavailable
 prusias_ploop_runBigPieAsdonPrefuel = boolean - opt in to post-run Asdon pie prefueling for all Garbo modes; defaults to false; pies must cost less than 2500 meat, with caps of 1100 fuel and 20000 meat in pie value per day/ascension; Garbo chooses the driving effect and tops off
@@ -129,7 +131,7 @@ record PloopChunk { string name; string description; };
 PloopChunk[int] PLOOP_CHUNKS = {
     new PloopChunk("breakfast", "Sets up leg 1 and runs breakfast."),
     new PloopChunk("leg1garbo", "Runs Garbo before ascension."),
-    new PloopChunk("preascend", "Prepares organs and spends remaining adventures and PvP fights before ascension. UTS loops can farm profitable pearls with a wineglass."),
+    new PloopChunk("preascend", "Prepares organs and spends remaining adventures and PvP fights before ascension. UTS loops can farm profitable pearls with a wineglass. Opens MayDay supply packages, then spends substats to generate Blood Cubic Zirconia items when available."),
     new PloopChunk("ascend", "Enters Valhalla and starts the configured ascension."),
     new PloopChunk("loopscript", "Runs the configured loop script."),
     new PloopChunk("postscriptprep", "Finishes the run and sets up leg 2. UTS loops without a wineglass run Pearlo after the steel organ."),
@@ -345,12 +347,14 @@ void optional_help_info() {
     output.append(ploopHelpOptionHtml("prusias_ploop_openKnobTreasury", "Set to <b>true</b> to open Cobb's Knob Treasury after the ascension script. Farms the encryption key if needed (about 11 turns)."));
     output.append(ploopHelpOptionHtml("prusias_ploop_postRunMoonTune", "Moon sign ID to tune to after the run if your hewn moon-rune spoon can still tune. Leave empty to skip."));
     output.append(ploopHelpOptionHtml("prusias_ploop_nightcapMPA", "Meat per adventure to pass to CONSUME for nightcap. Empty or <b>false</b> uses <b>valueOfAdventure</b>."));
+    output.append(ploopHelpOptionHtml("prusias_ploop_coolerYetiNightcap", "Set to <b>true</b> to use the Cooler Yeti's 400 XP adventure boost for the Leg 2 overdrink when available. <b>garbo_chargeYeti</b> lets Garbo train the familiar."));
     output.append(ploopHelpOptionHtml("prusias_ploop_smokeMessage", "Pre-ascension campfire message. Leave empty for the default. Limit 100 characters. <b>%n</b> becomes the smoke number and <b>&amp;</b> becomes <b>and</b>."));
     output.append(ploopHelpOptionHtml("prusias_ploop_optOutSmoking", "Set to <b>true</b> to skip the four pre-ascension campfire smokes at Getaway Campsite."));
     output.append(ploopHelpOptionHtml("prusias_ploop_disableOffhandRemarkable", "Set to <b>true</b> to skip casting Offhand Remarkable during nightcap setup."));
     output.append(ploopHelpSectionHtml("PvP") + "<br>");
-    output.append(ploopHelpOptionHtml("prusias_ploop_alwaysPvP", "Set to <b>true</b> to break the Hippy Stone at startup and at the start of Leg 2, and run PvP at nightcap. Your items can be looted over rollover."));
+    output.append(ploopHelpOptionHtml("prusias_ploop_alwaysPvP", "Set to <b>true</b> to break the Hippy Stone at the start of each leg and run PvP at nightcap. Your items can be looted over rollover."));
     output.append(ploopHelpOptionHtml("prusias_ploop_leg1PvP", "Set to <b>true</b> to break the Hippy Stone before leg 1 Garbo, opening you to looting earlier in the day."));
+    output.append(ploopHelpOptionHtml("prusias_ploop_meatGolemMaxPrice", "Maximum Meat to pay for a meat golem when enabling early PvP. A positive value enables installing an owned copy or buying one within the limit. Leg 2 can install it after the run if trading was restricted at the start. Empty or <b>0</b> disables it."));
     output.append(ploopHelpOptionHtml("prusias_ploop_neverPvpOverride", "Set to <b>true</b> to skip pLoop's PvP actions."));
     output.append(ploopHelpOptionHtml("prusias_ploop_useAdvForPvpAtBoxingDaycare", "Set to <b>true</b> to spend 1 adventure on PvP fights at Boxing Daycare."));
     output.append(ploopHelpSectionHtml("Other automation") + "<br>");
@@ -637,11 +641,34 @@ void collectBonusPvpFights() {
     refresh_status();
 }
 
-void breakPvpStoneIfAlwaysEnabled() {
-    if (get_property("prusias_ploop_alwaysPvP").to_boolean()
-            && !get_property("prusias_ploop_neverPvpOverride").to_boolean()
-            && !hippy_stone_broken())
-        visit_url("peevpee.php?action=smashstone&pwd&confirm=on", true);
+void installMeatGolemForEarlyPvp() {
+    int maxPrice = get_property("prusias_ploop_meatGolemMaxPrice").to_int();
+    item golem = $item[meat golem];
+    if (maxPrice <= 0 || !is_unrestricted(golem)) return;
+    int[item] campground = get_campground();
+    if (campground[golem] > 0) return;
+
+    if (item_amount(golem) == 0 && get_property("autoSatisfyWithCloset").to_boolean()
+            && closet_amount(golem) > 0) take_closet(1, golem);
+    if (item_amount(golem) == 0 && can_interact()) {
+        if (storage_amount(golem) > 0) take_storage(1, golem);
+        // Mafia's buy() converts the price cap to a Java int.
+        else buy(1, golem, min(maxPrice, 2147483647));
+    }
+    // Require an inventory copy so use() cannot fall back to an uncapped purchase.
+    if (item_amount(golem) > 0) {
+        if (use(1, golem)) print("Installed a meat golem for PvP.", "teal");
+        else print("Could not install a meat golem for PvP.", "orange");
+    }
+}
+
+void breakPvpStoneEarly(boolean allowLeg1Preference) {
+    if (get_property("prusias_ploop_neverPvpOverride").to_boolean() || hippy_stone_broken()) return;
+    if (!get_property("prusias_ploop_alwaysPvP").to_boolean()
+            && !(allowLeg1Preference && get_property("prusias_ploop_leg1PvP").to_boolean())) return;
+
+    installMeatGolemForEarlyPvp();
+    visit_url("peevpee.php?action=smashstone&pwd&confirm=on", true);
 }
 
 void prepPvp() {
@@ -1463,13 +1490,7 @@ void runBreakfastPhase(boolean halloween) {
         return;
     }
 
-    if (!halloween
-            && !get_property("prusias_ploop_neverPvpOverride").to_boolean()
-            && (get_property("prusias_ploop_leg1PvP").to_boolean()
-                || get_property("prusias_ploop_alwaysPvP").to_boolean())
-            && !hippy_stone_broken()) {
-        visit_url("peevpee.php?action=smashstone&pwd&confirm=on", true);
-    }
+    breakPvpStoneEarly(!halloween);
 
     use_familiar($familiar[none]);
     runPloopBreakfast(false);
@@ -1593,6 +1614,7 @@ void runLeg1GarboPhase(boolean halloween) {
         return;
     }
 
+    breakPvpStoneEarly(!halloween);
     if (my_inebriety() <= inebriety_limit()
             && ((my_adventures() > 0 && my_familiar() != $familiar[Stooper])
                 || get_property(leg1PearloStage) == "planned")) {
@@ -1683,6 +1705,125 @@ void restoreEquippedGear(item[slot] gear) {
     }
 }
 
+boolean ploopEncounterPending();
+
+string nightcapDietCommand(boolean liverOnly) {
+    return liverOnly ? "CONSUME ORGANS 0 " + max(0, inebriety_limit() - my_inebriety()) + " 0" : "CONSUME ALL";
+}
+
+boolean coolerYetiNightcapEligible() {
+    if (!get_property("prusias_ploop_coolerYetiNightcap").to_boolean()) return false;
+    string mode = get_property("coolerYetiMode");
+    familiar yeti = $familiar[Cooler Yeti];
+    return mode == "adventures" || (mode == "" && have_familiar(yeti) && is_unrestricted(yeti) && yeti.experience >= 400);
+}
+
+string checkCoolerYetiNightcap(boolean activate) {
+    if (ploopEncounterPending()) return "";
+
+    familiar previous = my_familiar();
+    item previousGear = equipped_item($slot[familiar]);
+    boolean gearLocked = previous != $familiar[Cooler Yeti] && is_familiar_equipment_locked();
+    string result;
+    try {
+        // A locked familiar item would otherwise move onto the Yeti.
+        if (gearLocked) lock_familiar_equipment(false);
+        if ((!gearLocked || !is_familiar_equipment_locked()) && use_familiar($familiar[Cooler Yeti])) {
+            visit_url("main.php?talktoyeti=1", false);
+            if (activate && handling_choice() && last_choice() == 1560
+                    && available_choice_options() contains 2) {
+                run_choice(2);
+                // Mafia records the submitted option. Reopen the chat if
+                // needed to verify the server actually queued the boost.
+                if (!ploopEncounterPending()) visit_url("main.php?talktoyeti=1", false);
+            }
+            if (handling_choice() && last_choice() == 1560) {
+                if (get_property("coolerYetiMode") == "adventures") result = "adventures";
+                else if (!activate && available_choice_options() contains 2) result = "offered";
+                run_choice(1);
+            }
+        }
+    } finally {
+        if (ploopEncounterPending())
+            abort("ERROR_PLOOP: Finish the current encounter before rerunning ploop run nightcap.");
+        if (my_familiar() != previous && !use_familiar(previous))
+            abort("ERROR_PLOOP: Could not restore the nightcap familiar after talking to the Cooler Yeti.");
+        if (equipped_item($slot[familiar]) != previousGear && !equip($slot[familiar], previousGear))
+            abort("ERROR_PLOOP: Could not restore the nightcap familiar equipment after talking to the Cooler Yeti.");
+        if (gearLocked && !is_familiar_equipment_locked()) {
+            lock_familiar_equipment(true);
+            if (!is_familiar_equipment_locked())
+                abort("ERROR_PLOOP: Could not restore the familiar equipment lock after talking to the Cooler Yeti.");
+        }
+    }
+    return result;
+}
+
+boolean coolerYetiPreviewIsSafe(string report) {
+    matcher plan = create_matcher("Your ideal diet: ([^\\r\\n<]+)", report);
+    if (!plan.find()) return false;
+    int liverRoom = inebriety_limit() - my_inebriety();
+    boolean foundDrink;
+    foreach index, action in entity_decode(plan.group(1)).split_string(";\\s*") {
+        // Food can reopen liver, and the fork/mug maximizer can strip liver gear.
+        if (action.starts_with("eat ") || (action.starts_with("maximize ") && equippedOrganCapacity("Liver Capacity") > 0))
+            return false;
+        if (!action.starts_with("drinksilent ")) continue;
+        string drink = action.substring(length("drinksilent "));
+        if (create_matcher("^[0-9]+\\s", drink).find()) return false;
+        item booze = drink.to_item();
+        if (booze == $item[Frosty's frosty mug]) continue;
+        if (foundDrink || booze.inebriety <= liverRoom || booze.adventures == "0") return false;
+        foundDrink = true;
+    }
+    return foundDrink;
+}
+
+string prepareCoolerYetiNightcap(boolean liverOnly, int mpa) {
+    boolean queued = get_property("coolerYetiMode") == "adventures";
+    // A visit with a different boost queued can leave Mafia's daily flag set.
+    if (!queued && get_property("_coolerYetiAdventures").to_boolean()) {
+        string liveOffer = checkCoolerYetiNightcap(false);
+        if (liveOffer == "") return "";
+        queued = liveOffer == "adventures";
+    }
+
+    if (liverOnly && !needsStomachOrSpleenGear()) {
+        // Keep stock CONSUME's optional cleaners from filling expanded
+        // capacity already worn in the rollover outfit.
+        foreach place in $slots[hat, weapon, off-hand, back, shirt, pants, acc1, acc2, acc3] {
+            item worn = equipped_item(place);
+            if ((numeric_modifier(worn, "Stomach Capacity") > 0 || numeric_modifier(worn, "Spleen Capacity") > 0)
+                    && !equip(place, $item[none]))
+                abort("ERROR_PLOOP: Could not clear " + worn + " for the liver-only nightcap.");
+        }
+    }
+
+    item shotglass = $item[mime army shotglass];
+    if (!queued && (!liverOnly || my_inebriety() < inebriety_limit()
+            || (item_amount(shotglass) > 0 && !get_property("_mimeArmyShotglassUsed").to_boolean()))) {
+        if (!cli_execute(nightcapDietCommand(liverOnly) + " VALUE " + mpa))
+            abort("ERROR_PLOOP: CONSUME stopped while filling organs before the Cooler Yeti nightcap. Rerun ploop run nightcap.");
+        equipOrganExtenders(true, !liverOnly);
+    }
+    if (my_inebriety() > inebriety_limit()) return "";
+
+    // A new boost waits for full liver. A queued one can go on a single
+    // drink that exceeds any remaining room, such as after equipping Stooper.
+    if ((queued || my_inebriety() == inebriety_limit())
+            && (item_amount(shotglass) == 0 || get_property("_mimeArmyShotglassUsed").to_boolean())) {
+        string command = "CONSUME ORGANS 0 0 0 NIGHTCAP VALUE " + mpa;
+        if (coolerYetiPreviewIsSafe(cli_execute_output(command + " SIM"))
+                && checkCoolerYetiNightcap(!queued) == "adventures") {
+            print("Leg 2: using the Cooler Yeti boost for the nightcap.", "teal");
+            return command;
+        }
+    }
+    if (get_property("coolerYetiMode") == "adventures")
+        abort("ERROR_PLOOP: The Cooler Yeti boost is queued, but CONSUME could not confirm a safe overdrink. Check the diet, liver gear, and shotglass before rerunning ploop run nightcap.");
+    return "";
+}
+
 void consumeNightcapDiet(string checkpoint, string stage, string nextStage, int mpa, boolean resuming) {
     string resumeCommand = checkpoint == leg1PearloStage ? "ploop run preascend" : "ploop run nightcap";
     boolean liverOnly = stage == "liver";
@@ -1696,9 +1837,13 @@ void consumeNightcapDiet(string checkpoint, string stage, string nextStage, int 
             abort("ERROR_PLOOP: Nightcap started overdrunk at " + my_inebriety() + "/" + inebriety_limit() + ".");
         if (stage != "") set_property(checkpoint, stage);
         boolean consumed = true;
+        string command;
+        if (checkpoint != leg1PearloStage && my_inebriety() <= inebriety_limit()
+                && (coolerYetiNightcapEligible() || (resuming && get_property("coolerYetiMode") == "adventures")))
+            command = prepareCoolerYetiNightcap(liverOnly, mpa);
         if (my_inebriety() <= inebriety_limit()) {
-            string diet = liverOnly ? "CONSUME ORGANS 0 " + (inebriety_limit() - my_inebriety()) + " 0" : "CONSUME ALL";
-            consumed = cli_execute(diet + " NIGHTCAP VALUE " + mpa);
+            if (command == "") command = nightcapDietCommand(liverOnly) + " NIGHTCAP VALUE " + mpa;
+            consumed = cli_execute(command);
             // Verify with the same liver capacity available to CONSUME.
             if (have_familiar($familiar[Stooper]) && !use_familiar($familiar[Stooper]))
                 abort("ERROR_PLOOP: Could not verify the nightcap with Stooper.");
@@ -1908,6 +2053,43 @@ void runLeg1PearloPreAscend() {
     set_property(leg1PearloStage, "done");
 }
 
+void generatePreAscensionBczItems() {
+    if (ploopEncounterPending()) return;
+    if (!get_property("kingLiberated").to_boolean()
+            && get_property("csServicesPerformed").split_string(",").count() != 11) return;
+
+    if (!have_skill($skill[BCZ: Create Blood Thinner])) {
+        item source = $item[blood cubic zirconia];
+        // Mafia can count a socketed gem as available even when the codpiece is unworn.
+        if (item_amount(source) == 0) {
+            foreach socket in $slots[codpiece1, codpiece2, codpiece3, codpiece4, codpiece5] {
+                if (equipped_item(socket) != source) continue;
+                source = $item[The Eternity Codpiece];
+                break;
+            }
+        }
+        if (available_amount(source) == 0 || !is_unrestricted(source) || !can_equip(source)) return;
+        catch { equip(source); }
+    }
+
+    item[skill] products = {
+        $skill[BCZ: Create Blood Thinner]: $item[blood thinner],
+        $skill[BCZ: Prepare Spinal Tapas]: $item[spinal tapas],
+        $skill[BCZ: Craft a Pheromone Cocktail]: $item[pheromone cocktail]
+    };
+    foreach craft, product in products {
+        int startingAmount = item_amount(product);
+        while (have_skill(craft)) {
+            int before = item_amount(product);
+            // A rejected cast can set a Mafia error. Stop this skill and try the next one.
+            string castError = catch { use_skill(1, craft); };
+            if (castError != "" || item_amount(product) <= before) break;
+        }
+        int made = item_amount(product) - startingAmount;
+        if (made > 0) print("Pre-ascension BCZ made " + made + " " + product + ".", "teal");
+    }
+}
+
 void runPreAscensionPhase(boolean halloween) {
     if (get_property("ascensionsToday").to_int() != 0) {
         return;
@@ -1965,22 +2147,29 @@ void runPreAscensionPhase(boolean halloween) {
         if (!halloween) {
             prepPvp();
         }
-        return;
-    }
-
-    print("Breakfast leg end of day, overdrunk WITHOUT wineglass", "teal");
-    cli_execute("CONSUME ALL NIGHTCAP VALUE 100");
-    useCombo(false);
-
-    if (halloween) {
-        if (pvp_attacks_left() == 0) collectBonusPvpFights();
-        if (pvp_attacks_left() > 0) {
-            prepPvp();
-            spendPvpFightsIfNeeded();
-        }
     } else {
-        prepPvp();
+        print("Breakfast leg end of day, overdrunk WITHOUT wineglass", "teal");
+        cli_execute("CONSUME ALL NIGHTCAP VALUE 100");
+        useCombo(false);
+
+        if (halloween) {
+            if (pvp_attacks_left() == 0) collectBonusPvpFights();
+            if (pvp_attacks_left() > 0) {
+                prepPvp();
+                spendPvpFightsIfNeeded();
+            }
+        } else {
+            prepPvp();
+        }
     }
+    item maydayPackage = $item[MayDay&trade; supply package];
+    int maydayCount = item_amount(maydayPackage);
+    if (maydayCount > 0 && !ploopEncounterPending() && is_unrestricted(maydayPackage)) {
+        catch { use(maydayCount, maydayPackage); }
+        if (item_amount(maydayPackage) > 0) print("Could not open all MayDay supply packages before ascension.", "orange");
+    }
+    // Spend substats only after the other preascend actions are done.
+    generatePreAscensionBczItems();
 }
 
 void runAscensionPhase() {
@@ -1997,7 +2186,7 @@ void runLoopScriptPhase(boolean halloween) {
     }
 
     print("In 2nd leg", "teal");
-    breakPvpStoneIfAlwaysEnabled();
+    breakPvpStoneEarly(false);
     beforeScriptRuns();
     if (!get_property('kingLiberated').to_boolean() && !smolReadyForPrism()) {
         if (!halloween && get_property("prusias_ploop_pathId") == "49") {
@@ -2241,6 +2430,10 @@ void runPostScriptPrepPhase(boolean halloween) {
         visit_url("place.php?whichplace=nstower&action=ns_11_prism");
     }
     prepareUtsAftercoreTurns();
+    // Leg 2 can open PvP in Ronin before a golem can be bought.
+    if (get_property("prusias_ploop_alwaysPvP").to_boolean()
+            && !get_property("prusias_ploop_neverPvpOverride").to_boolean()
+            && hippy_stone_broken() && can_interact()) installMeatGolemForEarlyPvp();
     acquireSteelOrganIfNeeded();
     if (get_property("prusias_ploop_openKnobTreasury").to_boolean() && !knobOpen()) {
         openKnobTreasury();
@@ -2329,6 +2522,7 @@ void runLeg2GarboPhase(boolean halloween) {
         return;
     }
 
+    breakPvpStoneEarly(false);
     boolean kingLiberated = get_property("kingLiberated").to_boolean();
     int borrowedTimeMaxPrice = get_property("prusias_ploop_leg2BorrowedTimeMaxPrice").to_int();
     item borrowedTime = $item[borrowed time];
@@ -2479,11 +2673,15 @@ void prepareNightcap(boolean splitDiet) {
     } else {
         print("We already have a Maid or Butler installed", "red");
     }
-    use_familiar($familiar[Stooper]);
-    if (my_inebriety() < inebriety_limit()) {
-        if (available_amount($item[tiny stillsuit]) > 0 || have_equipped($item[tiny stillsuit]))
-            cli_execute("drink stillsuit distillate");
-        else if (!splitDiet)
+    if (have_familiar($familiar[Stooper]) && !use_familiar($familiar[Stooper]))
+        abort("ERROR_PLOOP: Could not equip Stooper for nightcap prep.");
+    boolean yetiNightcap = coolerYetiNightcapEligible();
+    boolean yetiQueued = yetiNightcap && get_property("coolerYetiMode") == "adventures";
+    if (!yetiQueued && my_inebriety() < inebriety_limit()) {
+        boolean sipped = get_property("familiarSweat").to_int() >= 10
+            && (available_amount($item[tiny stillsuit]) > 0 || have_equipped($item[tiny stillsuit]))
+            && cli_execute("drink stillsuit distillate");
+        if (!sipped && !splitDiet && !yetiNightcap)
             cli_execute("CONSUME ALL VALUE " + (get_property("valueOfAdventure").to_int()));
     }
     if (get_property("prusias_ploop_alwaysPvP").to_boolean()) {
@@ -2493,7 +2691,8 @@ void prepareNightcap(boolean splitDiet) {
         } else {
             cli_execute("pvp_mab");
         }
-        use_familiar($familiar[Stooper]);
+        if (have_familiar($familiar[Stooper]) && !use_familiar($familiar[Stooper]))
+            abort("ERROR_PLOOP: Could not restore Stooper after nightcap PvP.");
     }
     if (available_amount($item[burning cape]) > 0) {
         cli_execute("equip burning cape");
@@ -2785,7 +2984,9 @@ void runNightcapPhase(boolean halloween) {
     if (trackNightcap) {
         string stage = get_property(leg2NightcapStage);
         if (stage == "" || stage == "false") {
-            if (my_inebriety() == inebriety_limit() && my_adventures() == 0) stage = "prepare";
+            boolean readyLiver = my_inebriety() == inebriety_limit()
+                || (my_inebriety() < inebriety_limit() && coolerYetiNightcapEligible());
+            if (readyLiver && my_adventures() == 0) stage = "prepare";
         } else {
             if (ploopEncounterPending()) abort("ERROR_PLOOP: Finish the current encounter before resuming nightcap.");
             restoreRolloverOutfitCheckpoint();
@@ -2992,7 +3193,6 @@ void main(string input) {
     }
     restoreHalloweenMPA();
 
-    breakPvpStoneIfAlwaysEnabled();
     string [int] commands = input.split_string("\\s+");
     for(int i = 0; i < commands.count(); ++i){
         switch(commands[i].to_lower_case()){
